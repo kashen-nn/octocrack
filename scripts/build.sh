@@ -25,7 +25,21 @@ rm -rf "$WORK"; mkdir -p "$WORK"
 echo "==> [2/6] 解包脱壳版 zip"
 UNPACK="$WORK/unpack"
 mkdir -p "$UNPACK"
-unzip -q -o "$ZIP" -d "$UNPACK"
+python3 - "$ZIP" "$UNPACK" <<'PYEOF'
+import sys, zipfile, os
+zip_path, out_dir = sys.argv[1], sys.argv[2]
+z = zipfile.ZipFile(zip_path)
+for info in z.infolist():
+    name = info.filename
+    target = os.path.join(out_dir, name)
+    if name.endswith('/'):
+        os.makedirs(target, exist_ok=True)
+    else:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with z.open(info) as src, open(target, 'wb') as dst:
+            dst.write(src.read())
+print("    解包完成, 条目数:", len(z.infolist()))
+PYEOF
 APP_DIR="$(find "$UNPACK" -maxdepth 4 -name "*.app" -type d | head -1)"
 [ -n "$APP_DIR" ] || { echo "!! 找不到 .app"; find "$UNPACK" -maxdepth 3 | head -40; exit 1; }
 echo "    .app: $APP_DIR"
