@@ -87,16 +87,17 @@ cmd += struct.pack('<I', 24)                              # name_offset = 24 (�
 cmd += struct.pack('<III', 2, 0x10000, 0x10000)           # timestamp=2, current=1.0.0, compat=1.0.0
 cmd += name_padded                                        # 名称字符串
 
-# 插入位置：__PAGEZERO 之后，而不是 header 之后。
-# LiveContainer 的 LCPatchExecSlice 假定 header 后第一条 command 必须是
-# LC_SEGMENT_64(__PAGEZERO) 或 LC_ID_DYLIB，若把 LC_LOAD_DYLIB 插到最前会触发
-# assert(seg->cmd == LC_SEGMENT_64 || seg->cmd == LC_ID_DYLIB) 崩溃。
-# 因此这里跳过第一条 __PAGEZERO 段，插到它之后。
-insert_at = 32
-first_cmd, first_size = struct.unpack('<II', d[32:40])
-if first_cmd == 0x19:  # LC_SEGMENT_64 (__PAGEZERO)
-    insert_at = 32 + first_size
-d[insert_at:insert_at] = cmd
+# 追加位置：load commands 末尾（header + sizeofcmds 处），不移动任何文件数据。
+# 关键：绝不能"插入"字节——插入会让 load commands 之后的全部文件数据后移，
+# 而 LC_DYLD_EXPORTS_TRIE / LC_DYLD_CHAINED_FIXUPS / LC_SYMTAB / LC_CODE_SIGNATURE
+# 等命令里的 dataoff 仍是旧值，dyld 解析导出表时报
+# "unknown exports flag bits in value payload"。
+# load commands 区结束于 32+sizeofcmds，第一个 section 数据在页边界（通常 0x4000），
+# 中间是空闲对齐区，足够放下 72 字节命令。LiveContainer 自己注入 TweakLoader 也是这么做的。
+append_at = 32 + sizeofcmds
+free = 0x4000 - append_at  # 保守估计：直到第一个页边界
+assert len(cmd) <= free, f"load commands 空闲区不足: 需要{len(cmd)} 剩{free}"
+d[append_at:append_at+len(cmd)] = cmd   # 覆盖空闲 padding，文件长度不变
 
 # 更新 ncmds 和 sizeofcmds
 ncmds += 1
