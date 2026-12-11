@@ -72,15 +72,20 @@ if dylib_name.encode() in d:
     sys.exit(0)
 
 # 构造 LC_LOAD_DYLIB load command
-# 结构: cmd(4) + cmdsize(4) + dylib.name(4, 名称偏移) + name\0
-# cmdsize = 12 + name 长度, 8 字节对齐; 名称要以 \0 结尾
+# struct dylib_command (mach-o/loader.h):
+#   cmd(4) + cmdsize(4) + name_offset(4) + timestamp(4)
+#   + current_version(4) + compatibility_version(4) + name\0
+# 头部固定 24 字节; name_offset 固定 = sizeof(dylib_command) = 24
 name_bytes = dylib_name.encode() + b'\x00'
-cmdsize = 12 + len(name_bytes)
+cmdsize = 24 + len(name_bytes)
 cmdsize = (cmdsize + 7) & ~7  # 8 字节对齐
-name_bytes = name_bytes + b'\x00' * (cmdsize - 12 - len(name_bytes))
+name_padded = name_bytes + b'\x00' * (cmdsize - 24 - len(name_bytes))
 
 lc_load_dylib = 0xC
-cmd = struct.pack('<II', lc_load_dylib, cmdsize) + struct.pack('<I', 12) + name_bytes
+cmd = struct.pack('<II', lc_load_dylib, cmdsize)          # cmd + cmdsize
+cmd += struct.pack('<I', 24)                              # name_offset = 24 (固定)
+cmd += struct.pack('<III', 2, 0x10000, 0x10000)           # timestamp=2, current=1.0.0, compat=1.0.0
+cmd += name_padded                                        # 名称字符串
 
 # 插入位置：__PAGEZERO 之后，而不是 header 之后。
 # LiveContainer 的 LCPatchExecSlice 假定 header 后第一条 command 必须是
