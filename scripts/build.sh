@@ -72,14 +72,15 @@ if dylib_name.encode() in d:
     sys.exit(0)
 
 # 构造 LC_LOAD_DYLIB load command
-# cmdsize 必须是 8 字节对齐；名称要以 \0 结尾
+# 结构: cmd(4) + cmdsize(4) + dylib.name(4, 名称偏移) + name\0
+# cmdsize = 12 + name 长度, 8 字节对齐; 名称要以 \0 结尾
 name_bytes = dylib_name.encode() + b'\x00'
-cmdsize = 24 + len(name_bytes)
+cmdsize = 12 + len(name_bytes)
 cmdsize = (cmdsize + 7) & ~7  # 8 字节对齐
-name_bytes = name_bytes + b'\x00' * (cmdsize - 24 - len(name_bytes))
+name_bytes = name_bytes + b'\x00' * (cmdsize - 12 - len(name_bytes))
 
 lc_load_dylib = 0xC
-cmd = struct.pack('<II', lc_load_dylib, cmdsize) + struct.pack('<I', 24) + name_bytes
+cmd = struct.pack('<II', lc_load_dylib, cmdsize) + struct.pack('<I', 12) + name_bytes
 
 # 插入到 header 之后（在所有 load commands 之前）
 insert_at = 32  # mach_header_64 大小
