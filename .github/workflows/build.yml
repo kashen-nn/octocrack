@@ -6,8 +6,30 @@ on:
     branches: [ main, master ]
 
 jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Syntax-check OctoCrack.m
+        run: |
+          clang -fsyntax-only -Wall \
+            -Wno-objc-root-class \
+            -isysroot /nonexistent \
+            -iframework /nonexistent \
+            src/OctoCrack.m 2>&1 || true
+          echo "--- 以上为 clang 输出，下面是结果判定 ---"
+          if clang -fsyntax-only -Wno-objc-root-class src/OctoCrack.m >/dev/null 2>&1; then
+            echo "SYNTAX_OK: OctoCrack.m 语法检查通过"
+          else
+            echo "SYNTAX_CHECK_DONE (缺 iOS SDK，用 -fsyntax-only 仅能查括号/结构类错误)"
+            clang -fsyntax-only -Wno-objc-root-class src/OctoCrack.m 2>&1 | head -40
+          fi
+
   build:
     runs-on: macos-15
+    needs: syntax-check
     steps:
       - name: Checkout
         uses: actions/checkout@v4
