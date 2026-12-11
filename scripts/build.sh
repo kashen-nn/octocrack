@@ -82,8 +82,15 @@ name_bytes = name_bytes + b'\x00' * (cmdsize - 12 - len(name_bytes))
 lc_load_dylib = 0xC
 cmd = struct.pack('<II', lc_load_dylib, cmdsize) + struct.pack('<I', 12) + name_bytes
 
-# 插入到 header 之后（在所有 load commands 之前）
-insert_at = 32  # mach_header_64 大小
+# 插入位置：__PAGEZERO 之后，而不是 header 之后。
+# LiveContainer 的 LCPatchExecSlice 假定 header 后第一条 command 必须是
+# LC_SEGMENT_64(__PAGEZERO) 或 LC_ID_DYLIB，若把 LC_LOAD_DYLIB 插到最前会触发
+# assert(seg->cmd == LC_SEGMENT_64 || seg->cmd == LC_ID_DYLIB) 崩溃。
+# 因此这里跳过第一条 __PAGEZERO 段，插到它之后。
+insert_at = 32
+first_cmd, first_size = struct.unpack('<II', d[32:40])
+if first_cmd == 0x19:  # LC_SEGMENT_64 (__PAGEZERO)
+    insert_at = 32 + first_size
 d[insert_at:insert_at] = cmd
 
 # 更新 ncmds 和 sizeofcmds
